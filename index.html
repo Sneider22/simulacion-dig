@@ -3,104 +3,150 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Simulación Sistema Oscilatorio</title>
+    <title>Simulación de Sistema Oscilatorio</title>
+    <meta name="description" content="Simulador interactivo de un oscilador armónico simple (masa y resorte): animación, gráficos de elongación, velocidad, aceleración, fuerza y energía.">
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22><path d=%22M2 16h4l2-6 4 12 4-12 4 12 2-6h2%22 fill=%22none%22 stroke=%22%231976d2%22 stroke-width=%222.5%22 stroke-linejoin=%22round%22/><rect x=%2224%22 y=%229%22 width=%227%22 height=%2214%22 rx=%221.5%22 fill=%22%231976d2%22/></svg>">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&family=Source+Serif+4:ital,wght@0,600;1,400&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="styles.css">
+    <script>
+        // Aplica el tema guardado antes de pintar, para que no parpadee
+        try {
+            var tema = localStorage.getItem('tema');
+            if (tema === 'oscuro' || (!tema && matchMedia('(prefers-color-scheme: dark)').matches)) {
+                document.documentElement.classList.add('dark-mode');
+            }
+        } catch (e) {}
+    </script>
 </head>
 <body>
-    <div class="modo-switch-container">
-      <label class="modo-switch">
-        <input type="checkbox" id="modoSwitch">
-        <span class="slider">
-          <span class="icon sol">&#9728;</span>
-          <span class="label-sol">Claro</span>
-          <span class="label-luna">Oscuro</span>
-          <span class="icon luna">&#9790;</span>
-        </span>
-      </label>
-    </div>
     <div id="app">
-        <h1 style="text-align:center; margin-top:8px;">Simulación de Sistema Oscilatorio</h1>
-        <div class="controls">
-            <div class="param-group">
-                <label for="mass">Masa (m, kg):</label>
-                <input type="number" id="mass" min="0.01" step="0.01" value="1">
+        <header class="encabezado">
+            <div>
+                <h1>Simulación de Sistema Oscilatorio</h1>
+                <p class="subtitulo">Oscilador armónico simple · masa y resorte sin fricción</p>
             </div>
-            <div class="param-group">
-                <label for="k">Constante del resorte (k, N/m):</label>
-                <input type="number" id="k" min="0.01" step="0.01" value="10">
+            <label class="modo-switch" title="Cambiar tema">
+                <input type="checkbox" id="modoSwitch" aria-label="Modo oscuro">
+                <span class="slider">
+                    <span class="icon sol">&#9728;</span>
+                    <span class="icon luna">&#9790;</span>
+                </span>
+            </label>
+        </header>
+
+        <section class="panel-superior">
+            <div class="controls">
+                <div class="param-group">
+                    <div class="param-head">
+                        <label for="mass">Masa <i>m</i></label>
+                        <span class="unidad"><input type="number" id="mass" min="0.01" step="0.01" value="1"> kg</span>
+                    </div>
+                    <input type="range" id="massRange" min="0.1" max="10" step="0.1" value="1" aria-label="Masa">
+                    <p class="error" id="massError"></p>
+                </div>
+                <div class="param-group">
+                    <div class="param-head">
+                        <label for="k">Constante del resorte <i>k</i></label>
+                        <span class="unidad"><input type="number" id="k" min="0.01" step="0.01" value="10"> N/m</span>
+                    </div>
+                    <input type="range" id="kRange" min="0.5" max="100" step="0.5" value="10" aria-label="Constante del resorte">
+                    <p class="error" id="kError"></p>
+                </div>
+                <div class="param-group">
+                    <div class="param-head">
+                        <label for="x0">Elongación inicial <i>x</i><sub>0</sub></label>
+                        <span class="unidad"><input type="number" id="x0" step="0.01" value="1"> m</span>
+                    </div>
+                    <input type="range" id="x0Range" min="-2" max="2" step="0.05" value="1" aria-label="Elongación inicial">
+                    <p class="error" id="x0Error"></p>
+                </div>
+                <div class="param-group">
+                    <div class="param-head">
+                        <label for="v0">Velocidad inicial <i>v</i><sub>0</sub></label>
+                        <span class="unidad"><input type="number" id="v0" step="0.01" value="0"> m/s</span>
+                    </div>
+                    <input type="range" id="v0Range" min="-10" max="10" step="0.1" value="0" aria-label="Velocidad inicial">
+                    <p class="error" id="v0Error"></p>
+                </div>
+                <div class="button-group">
+                    <button id="startBtn">Iniciar</button>
+                    <button id="pauseBtn" class="secundario" disabled>Pausar</button>
+                    <button id="resetBtn" class="secundario">Reiniciar</button>
+                </div>
             </div>
-            <div class="param-group">
-                <label for="x0">Elongación inicial (x<sub>o</sub>, m):</label>
-                <input type="number" id="x0" step="0.01" value="1">
+
+            <div class="animacion">
+                <canvas id="resorteCanvas" aria-label="Animación de la masa y el resorte"></canvas>
+                <div class="lecturas">
+                    <span>t = <b id="lecturaT">0.00</b> s</span>
+                    <span>x = <b id="lecturaX">0.000</b> m</span>
+                    <span>v = <b id="lecturaV">0.000</b> m/s</span>
+                </div>
             </div>
-            <div class="param-group">
-                <label for="v0">Velocidad inicial (v<sub>o</sub>, m/s):</label>
-                <input type="number" id="v0" step="0.01" value="0">
-            </div>
-            <div class="button-group">
-                <button id="startBtn">Iniciar</button>
-                <button id="pauseBtn">Pausar</button>
-                <button id="resetBtn">Reiniciar</button>
-            </div>
-        </div>
+        </section>
+
         <div class="param-info" id="paramInfo"></div>
-        <div class="ayuda">
-            <h2>¿Cómo funciona este simulador?</h2>
-            <p>
-                Este simulador muestra la evolución de un <b>oscilador armónico simple</b> (como un resorte) usando las siguientes fórmulas:
-            </p>
-            <ul>
-                <li><b>Elongación:</b> <span class="formula">x(t) = x<sub>o</sub> cos(ωt) + (v<sub>o</sub>/ω) sin(ωt)</span></li>
-                <li><b>Velocidad:</b> <span class="formula">v(t) = -x<sub>o</sub> ω sin(ωt) + v<sub>o</sub> cos(ωt)</span></li>
-                <li><b>Aceleración:</b> <span class="formula">a(t) = -k/m · x(t)</span></li>
-                <li><b>Fuerza:</b> <span class="formula">F(t) = -k · x(t)</span></li>
-                <li><b>Energía cinética:</b> <span class="formula">E<sub>c</sub>(t) = ½ m v(t)²</span></li>
-                <li><b>Energía potencial:</b> <span class="formula">E<sub>p</sub>(t) = ½ k x(t)²</span></li>
-                <li><b>Energía total:</b> <span class="formula">E<sub>t</sub> = ½ m v<sub>o</sub>² + ½ k x<sub>o</sub>²</span> (constante)</li>
-                <li><b>Frecuencia angular:</b> <span class="formula">ω = √(k/m)</span></li>
-                <li><b>Fase inicial (rad):</b> <span class="formula">φ = atan2(-v<sub>o</sub>/(x<sub>o</sub>·ω), 1)</span></li>
-            </ul>
-            <p>
-                <b>¿Qué significan los valores debajo de cada gráfico?</b><br>
-                <ul>
-                    <li><b>Máximo:</b> El valor más alto (en valor absoluto) alcanzado durante la simulación.</li>
-                    <li><b>Actual:</b> El valor en el instante mostrado.</li>
-                </ul>
-                Puedes cambiar la <b>masa</b>, la <b>constante del resorte</b> y las <b>condiciones iniciales</b> para ver cómo afectan el movimiento y las energías.
-            </p>
-        </div>
-        <div class="charts">
+
+        <section class="charts">
             <div class="chart-container">
                 <h2>Elongación (x)</h2>
-                <canvas id="elongacionChart" width="400" height="200"></canvas>
+                <div class="chart-box"><canvas id="elongacionChart"></canvas></div>
                 <div class="max-value" id="maxElongacion"></div>
             </div>
             <div class="chart-container">
                 <h2>Velocidad (v)</h2>
-                <canvas id="velocidadChart" width="400" height="200"></canvas>
+                <div class="chart-box"><canvas id="velocidadChart"></canvas></div>
                 <div class="max-value" id="maxVelocidad"></div>
             </div>
             <div class="chart-container">
                 <h2>Aceleración (a)</h2>
-                <canvas id="aceleracionChart" width="400" height="200"></canvas>
+                <div class="chart-box"><canvas id="aceleracionChart"></canvas></div>
                 <div class="max-value" id="maxAceleracion"></div>
             </div>
             <div class="chart-container">
                 <h2>Fuerza (F)</h2>
-                <canvas id="fuerzaChart" width="400" height="200"></canvas>
+                <div class="chart-box"><canvas id="fuerzaChart"></canvas></div>
                 <div class="max-value" id="maxFuerza"></div>
             </div>
-            <div class="chart-container">
-                <h2>Energía Total (E<sub>t</sub>)</h2>
-                <canvas id="energiaChart" width="400" height="200"></canvas>
+            <div class="chart-container chart-energia">
+                <h2>Energía (E<sub>c</sub>, E<sub>p</sub>, E<sub>t</sub>)</h2>
+                <div class="chart-box"><canvas id="energiaChart"></canvas></div>
                 <div class="energias-info" id="energiasInfo"></div>
             </div>
-        </div>
+        </section>
+
+        <details class="ayuda">
+            <summary>¿Cómo funciona este simulador?</summary>
+            <p>
+                Una masa unida a un resorte ideal oscila alrededor de su posición de equilibrio. El resorte ejerce una
+                fuerza proporcional a la elongación y opuesta a ella (ley de Hooke), y como no hay fricción la energía total se conserva.
+            </p>
+            <ul>
+                <li><b>Elongación:</b> <span class="formula">x(t) = x<sub>0</sub> cos(ωt) + (v<sub>0</sub>/ω) sen(ωt)</span></li>
+                <li><b>Velocidad:</b> <span class="formula">v(t) = −x<sub>0</sub> ω sen(ωt) + v<sub>0</sub> cos(ωt)</span></li>
+                <li><b>Aceleración:</b> <span class="formula">a(t) = −(k/m) · x(t)</span></li>
+                <li><b>Fuerza:</b> <span class="formula">F(t) = −k · x(t)</span></li>
+                <li><b>Energía cinética:</b> <span class="formula">E<sub>c</sub>(t) = ½ m v(t)²</span></li>
+                <li><b>Energía potencial:</b> <span class="formula">E<sub>p</sub>(t) = ½ k x(t)²</span></li>
+                <li><b>Energía total:</b> <span class="formula">E<sub>t</sub> = ½ m v<sub>0</sub>² + ½ k x<sub>0</sub>²</span> (constante)</li>
+                <li><b>Frecuencia angular:</b> <span class="formula">ω = √(k/m)</span>, <b>frecuencia:</b> <span class="formula">f = ω / 2π</span>, <b>período:</b> <span class="formula">T = 2π / ω</span></li>
+                <li><b>Amplitud:</b> <span class="formula">A = √(x<sub>0</sub>² + (v<sub>0</sub>/ω)²)</span></li>
+                <li><b>Fase inicial:</b> <span class="formula">φ = atan2(−v<sub>0</sub>/ω, x<sub>0</sub>)</span>, de modo que <span class="formula">x(t) = A cos(ωt + φ)</span></li>
+            </ul>
+            <p>
+                Debajo de cada gráfico, <b>máximo</b> es el mayor valor (en valor absoluto) alcanzado durante la simulación
+                y <b>actual</b> es el valor en el instante mostrado. Mueve los controles para ver cómo cambian el movimiento y las energías.
+            </p>
+        </details>
     </div>
+
     <footer class="footer">
         <span>&copy; 2025 Sneider Araque</span>
     </footer>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
     <script src="main.js"></script>
 </body>
 </html>

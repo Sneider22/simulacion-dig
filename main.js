@@ -14,140 +14,99 @@ let estado = EstadoSimulacion.Parado;
 // Variables de tiempo
 let t = 0;
 const dt = 0.02; // paso de tiempo en segundos
+const MAX_PUNTOS = 1000; // se guardan los últimos 20 s
 let timer = null;
 
-// Arrays para almacenar la evolución
-let tiempos = [];
+// Historial de la simulación ({ x: tiempo, y: valor } para los gráficos)
 let elongaciones = [];
 let velocidades = [];
 let aceleraciones = [];
+let fuerzas = [];
+let energiasCineticas = [];
+let energiasPotenciales = [];
 let energiasTotales = [];
 
-// Referencias a los canvas de los gráficos
-const ctxElongacion = document.getElementById('elongacionChart').getContext('2d');
-const ctxVelocidad = document.getElementById('velocidadChart').getContext('2d');
-const ctxAceleracion = document.getElementById('aceleracionChart').getContext('2d');
-const ctxEnergia = document.getElementById('energiaChart').getContext('2d');
-const ctxFuerza = document.getElementById('fuerzaChart').getContext('2d');
+// ── Gráficos ──────────────────────────────────────────
 
-// Gráficos de Chart.js
-const elongacionChart = new Chart(ctxElongacion, {
-    type: 'line',
-    data: {
-        labels: [],
-        datasets: [{
-            label: 'x (m)',
-            data: [],
-            borderColor: '#1976d2',
-            fill: false,
-        }]
-    },
-    options: { responsive: true, animation: false }
-});
+const COLORES = {
+    elongacion: '#1976d2',
+    velocidad: '#388e3c',
+    aceleracion: '#f9a825',
+    fuerza: '#d32f2f',
+    cinetica: '#388e3c',
+    potencial: '#1976d2',
+    total: '#d32f2f'
+};
 
-const velocidadChart = new Chart(ctxVelocidad, {
-    type: 'line',
-    data: {
-        labels: [],
-        datasets: [{
-            label: 'v (m/s)',
-            data: [],
-            borderColor: '#388e3c',
-            fill: false,
-        }]
-    },
-    options: { responsive: true, animation: false }
-});
+function serie(label, color) {
+    return { label, data: [], borderColor: color, backgroundColor: color, borderWidth: 2, pointRadius: 0, fill: false };
+}
 
-const aceleracionChart = new Chart(ctxAceleracion, {
-    type: 'line',
-    data: {
-        labels: [],
-        datasets: [{
-            label: 'a (m/s²)',
-            data: [],
-            borderColor: '#fbc02d',
-            fill: false,
-        }]
-    },
-    options: { responsive: true, animation: false }
-});
-
-// Modificar el gráfico de energía para mostrar tres datasets
-const energiaChart = new Chart(ctxEnergia, {
-    type: 'line',
-    data: {
-        labels: [],
-        datasets: [
-            {
-                label: 'Energía cinética (Ec)',
-                data: [],
-                borderColor: '#388e3c',
-                backgroundColor: 'rgba(56,142,60,0.08)',
-                fill: false,
+function crearGrafico(id, datasets, unidad) {
+    return new Chart(document.getElementById(id), {
+        type: 'line',
+        data: { datasets },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            animation: false,
+            parsing: false,
+            interaction: { mode: 'nearest', axis: 'x', intersect: false },
+            plugins: {
+                legend: { display: datasets.length > 1, position: 'top', labels: { boxWidth: 12, boxHeight: 2 } },
+                tooltip: {
+                    callbacks: {
+                        title: (items) => `t = ${items[0].parsed.x.toFixed(2)} s`,
+                        label: (item) => ` ${item.dataset.label}: ${item.parsed.y.toFixed(3)} ${unidad}`
+                    }
+                }
             },
-            {
-                label: 'Energía potencial (Ep)',
-                data: [],
-                borderColor: '#1976d2',
-                backgroundColor: 'rgba(25,118,210,0.08)',
-                fill: false,
-            },
-            {
-                label: 'Energía total (Et)',
-                data: [],
-                borderColor: '#d32f2f',
-                backgroundColor: 'rgba(211,47,47,0.08)',
-                fill: false,
-            }
-        ]
-    },
-    options: {
-        responsive: true,
-        animation: false,
-        plugins: {
-            legend: { display: true, position: 'top' }
-        },
-        scales: {
-            y: {
-                beginAtZero: false,
-                // Ajuste automático del rango
-                suggestedMin: undefined,
-                suggestedMax: undefined
+            scales: {
+                x: {
+                    type: 'linear',
+                    title: { display: true, text: 't (s)' },
+                    ticks: { maxTicksLimit: 8, callback: (v) => Number(v.toFixed(2)) }
+                },
+                y: { title: { display: true, text: unidad }, ticks: { maxTicksLimit: 6, callback: (v) => Number(v.toPrecision(3)) } }
             }
         }
-    }
-});
+    });
+}
 
-const fuerzaChart = new Chart(ctxFuerza, {
-    type: 'line',
-    data: {
-        labels: [],
-        datasets: [{
-            label: 'F (N)',
-            data: [],
-            borderColor: '#d32f2f',
-            fill: false,
-        }]
-    },
-    options: { responsive: true, animation: false }
-});
+const elongacionChart = crearGrafico('elongacionChart', [serie('x', COLORES.elongacion)], 'm');
+const velocidadChart = crearGrafico('velocidadChart', [serie('v', COLORES.velocidad)], 'm/s');
+const aceleracionChart = crearGrafico('aceleracionChart', [serie('a', COLORES.aceleracion)], 'm/s²');
+const fuerzaChart = crearGrafico('fuerzaChart', [serie('F', COLORES.fuerza)], 'N');
+const energiaChart = crearGrafico('energiaChart', [
+    serie('Energía cinética (Ec)', COLORES.cinetica),
+    serie('Energía potencial (Ep)', COLORES.potencial),
+    serie('Energía total (Et)', COLORES.total)
+], 'J');
+const graficos = [elongacionChart, velocidadChart, aceleracionChart, fuerzaChart, energiaChart];
+
+// ── Física ────────────────────────────────────────────
 
 function omega() {
     return Math.sqrt(k / m);
 }
 
-// Calcular la fase inicial φ a partir de x0 y v0
-function calcularFaseInicial() {
+function amplitud() {
     const w = omega();
-    if (x0 === 0 && v0 === 0) return 0; // caso trivial
-    // φ = atan2(-v0/(x0*ω), 1)
-    return Math.atan2(-v0 / (x0 * w), 1);
+    return Math.sqrt(x0 * x0 + (v0 / w) * (v0 / w));
+}
+
+// Fase inicial φ tal que x(t) = A cos(ωt + φ):
+// x0 = A cos φ y v0 = −Aω sen φ, por lo tanto φ = atan2(−v0/ω, x0).
+// Funciona también con x0 negativo o igual a cero.
+function calcularFaseInicial() {
+    const seno = -v0 / omega();
+    // Con v0 = 0, "−0" haría que atan2 devuelva −π en vez de π; y no queremos mostrar "−0"
+    const phi = Math.atan2(seno === 0 ? 0 : seno, x0);
+    return phi === 0 ? 0 : phi;
 }
 
 function calcularValores(t) {
     const w = omega();
-    // Forma explícita usando x0 y v0
     const x = x0 * Math.cos(w * t) + (v0 / w) * Math.sin(w * t);
     const v = -x0 * w * Math.sin(w * t) + v0 * Math.cos(w * t);
     const a = -k / m * x;
@@ -159,131 +118,241 @@ function calcularValores(t) {
     return { x, v, a, F, Ec, Ep, Et };
 }
 
+// ── Simulación ────────────────────────────────────────
+
 function resetSimulacion() {
     t = 0;
-    tiempos = [];
     elongaciones = [];
     velocidades = [];
     aceleraciones = [];
-    energiasTotales = [];
     fuerzas = [];
     energiasCineticas = [];
     energiasPotenciales = [];
+    energiasTotales = [];
+    registrarPunto(); // el instante t = 0, para que los gráficos y el resorte no arranquen vacíos
+}
+
+function registrarPunto() {
+    const valores = calcularValores(t);
+    const tiempo = Number(t.toFixed(2));
+    elongaciones.push({ x: tiempo, y: valores.x });
+    velocidades.push({ x: tiempo, y: valores.v });
+    aceleraciones.push({ x: tiempo, y: valores.a });
+    fuerzas.push({ x: tiempo, y: valores.F });
+    energiasCineticas.push({ x: tiempo, y: valores.Ec });
+    energiasPotenciales.push({ x: tiempo, y: valores.Ep });
+    energiasTotales.push({ x: tiempo, y: valores.Et });
+
+    if (elongaciones.length > MAX_PUNTOS) {
+        [elongaciones, velocidades, aceleraciones, fuerzas, energiasCineticas, energiasPotenciales, energiasTotales]
+            .forEach(lista => lista.shift());
+    }
+}
+
+function simularPaso() {
+    if (estado !== EstadoSimulacion.Corriendo) return;
+    t += dt;
+    registrarPunto();
+    actualizarVista();
+}
+
+const ultimo = (lista) => (lista.length ? lista[lista.length - 1].y : 0);
+const maximoAbs = (lista) => lista.reduce((max, p) => Math.max(max, Math.abs(p.y)), 0);
+
+function textoValor(nombre, lista, unidad) {
+    return `${nombre} máxima: ${maximoAbs(lista).toFixed(3)} ${unidad}<br>` +
+        `<span class="actual">Actual: ${ultimo(lista).toFixed(3)} ${unidad}</span>`;
 }
 
 function actualizarValoresMaximos() {
-    // Elongación máxima (valor absoluto)
-    const maxX = elongaciones.length ? Math.max(...elongaciones.map(Math.abs)) : 0;
-    const xActual = elongaciones.length ? elongaciones[elongaciones.length-1] : 0;
-    document.getElementById('maxElongacion').innerHTML = `Elongación máxima: ${maxX.toFixed(3)} m<br><span style='font-weight:normal'>Actual: ${xActual.toFixed(3)} m</span>`;
+    document.getElementById('maxElongacion').innerHTML = textoValor('Elongación', elongaciones, 'm');
+    document.getElementById('maxVelocidad').innerHTML = textoValor('Velocidad', velocidades, 'm/s');
+    document.getElementById('maxAceleracion').innerHTML = textoValor('Aceleración', aceleraciones, 'm/s²');
+    document.getElementById('maxFuerza').innerHTML = textoValor('Fuerza', fuerzas, 'N');
 
-    // Velocidad máxima (valor absoluto)
-    const maxV = velocidades.length ? Math.max(...velocidades.map(Math.abs)) : 0;
-    const vActual = velocidades.length ? velocidades[velocidades.length-1] : 0;
-    document.getElementById('maxVelocidad').innerHTML = `Velocidad máxima: ${maxV.toFixed(3)} m/s<br><span style='font-weight:normal'>Actual: ${vActual.toFixed(3)} m/s</span>`;
-
-    // Aceleración máxima (valor absoluto)
-    const maxA = aceleraciones.length ? Math.max(...aceleraciones.map(Math.abs)) : 0;
-    const aActual = aceleraciones.length ? aceleraciones[aceleraciones.length-1] : 0;
-    document.getElementById('maxAceleracion').innerHTML = `Aceleración máxima: ${maxA.toFixed(3)} m/s²<br><span style='font-weight:normal'>Actual: ${aActual.toFixed(3)} m/s²</span>`;
-
-    // Fuerza máxima (valor absoluto)
-    const maxF = fuerzas.length ? Math.max(...fuerzas.map(Math.abs)) : 0;
-    const fActual = fuerzas.length ? fuerzas[fuerzas.length-1] : 0;
-    document.getElementById('maxFuerza').innerHTML = `Fuerza máxima: ${maxF.toFixed(3)} N<br><span style='font-weight:normal'>Actual: ${fActual.toFixed(3)} N</span>`;
-
-    // Energías máximas y actuales
-    const maxEc = energiasCineticas.length ? Math.max(...energiasCineticas) : 0;
-    const maxEp = energiasPotenciales.length ? Math.max(...energiasPotenciales) : 0;
-    const maxEt = energiasTotales.length ? Math.max(...energiasTotales) : 0;
-    const EcActual = energiasCineticas.length ? energiasCineticas[energiasCineticas.length-1] : 0;
-    const EpActual = energiasPotenciales.length ? energiasPotenciales[energiasPotenciales.length-1] : 0;
-    const EtActual = energiasTotales.length ? energiasTotales[energiasTotales.length-1] : 0;
     document.getElementById('energiasInfo').innerHTML =
-        `Energía cinética máxima: ${maxEc.toFixed(3)} J<br>` +
-        `Energía potencial máxima: ${maxEp.toFixed(3)} J<br>` +
-        `Energía total máxima: ${maxEt.toFixed(3)} J<br>` +
-        `<hr style='margin:4px 0;'>` +
-        `Energía cinética actual: ${EcActual.toFixed(3)} J<br>` +
-        `Energía potencial actual: ${EpActual.toFixed(3)} J<br>` +
-        `Energía total actual: ${EtActual.toFixed(3)} J`;
+        `<span>E<sub>c</sub> actual: <b>${ultimo(energiasCineticas).toFixed(3)} J</b></span>` +
+        `<span>E<sub>p</sub> actual: <b>${ultimo(energiasPotenciales).toFixed(3)} J</b></span>` +
+        `<span>E<sub>t</sub>: <b>${ultimo(energiasTotales).toFixed(3)} J</b> (se conserva)</span>`;
 }
 
-// Modificar actualizarGraficos para actualizar los tres datasets y ajustar el rango Y
 function actualizarGraficos() {
-    elongacionChart.data.labels = tiempos;
     elongacionChart.data.datasets[0].data = elongaciones;
-    elongacionChart.update('none');
-
-    velocidadChart.data.labels = tiempos;
     velocidadChart.data.datasets[0].data = velocidades;
-    velocidadChart.update('none');
-
-    aceleracionChart.data.labels = tiempos;
     aceleracionChart.data.datasets[0].data = aceleraciones;
-    aceleracionChart.update('none');
-
-    // --- Solo para el gráfico de energía: ventana de tiempo fija ---
-    const ventanaSegundos = 4; // muestra solo los últimos 4 segundos
-    const n = Math.floor(ventanaSegundos / dt);
-    const start = Math.max(0, tiempos.length - n);
-
-    energiaChart.data.labels = tiempos.slice(start);
-    energiaChart.data.datasets[0].data = energiasCineticas.slice(start);
-    energiaChart.data.datasets[1].data = energiasPotenciales.slice(start);
-    energiaChart.data.datasets[2].data = energiasTotales.slice(start);
-
-    // Ajustar el rango Y automáticamente
-    const allEnergies = energiaChart.data.datasets[0].data
-        .concat(energiaChart.data.datasets[1].data, energiaChart.data.datasets[2].data);
-    if (allEnergies.length > 0) {
-        const min = Math.min(...allEnergies);
-        const max = Math.max(...allEnergies);
-        energiaChart.options.scales.y.min = min - 0.05 * Math.abs(max - min);
-        energiaChart.options.scales.y.max = max + 0.05 * Math.abs(max - min);
-    }
-    energiaChart.update('none');
-
-    fuerzaChart.data.labels = tiempos;
     fuerzaChart.data.datasets[0].data = fuerzas;
-    fuerzaChart.update('none');
 
+    // El gráfico de energía muestra solo los últimos 4 segundos, para ver bien el intercambio Ec ↔ Ep
+    const n = Math.floor(4 / dt);
+    energiaChart.data.datasets[0].data = energiasCineticas.slice(-n);
+    energiaChart.data.datasets[1].data = energiasPotenciales.slice(-n);
+    energiaChart.data.datasets[2].data = energiasTotales.slice(-n);
+
+    // Eje y fijo según los valores extremos posibles, para que la curva no "salte" mientras se dibuja
+    const A = amplitud(), w = omega(), Et = ultimo(energiasTotales);
+    fijarRangoY(elongacionChart, A);
+    fijarRangoY(velocidadChart, A * w);
+    fijarRangoY(aceleracionChart, A * w * w);
+    fijarRangoY(fuerzaChart, k * A);
+    energiaChart.options.scales.y.min = 0;
+    energiaChart.options.scales.y.max = Et > 0 ? Et * 1.1 : 1;
+
+    graficos.forEach(g => g.update('none'));
+}
+
+function fijarRangoY(grafico, extremo) {
+    const limite = extremo > 0 ? extremo * 1.1 : 1;
+    grafico.options.scales.y.min = -limite;
+    grafico.options.scales.y.max = limite;
+}
+
+function actualizarVista() {
+    actualizarGraficos();
     actualizarValoresMaximos();
+    dibujarResorte();
+    document.getElementById('lecturaT').textContent = t.toFixed(2);
+    document.getElementById('lecturaX').textContent = ultimo(elongaciones).toFixed(3);
+    document.getElementById('lecturaV').textContent = ultimo(velocidades).toFixed(3);
 }
 
 function mostrarParametrosFisicos() {
     const w = omega();
     const phi = calcularFaseInicial();
-    const phiDeg = phi * 180 / Math.PI;
-    document.getElementById('paramInfo').innerHTML =
-        `Frecuencia angular (ω): <b>${w.toFixed(4)} rad/s</b><br>` +
-        `Fase inicial (φ): <b>${phi.toFixed(4)} rad</b> &nbsp;|&nbsp; <b>${phiDeg.toFixed(2)}°</b>`;
+    const datos = [
+        ['ω', `${w.toFixed(4)} rad/s`],
+        ['f', `${(w / (2 * Math.PI)).toFixed(4)} Hz`],
+        ['T', `${(2 * Math.PI / w).toFixed(4)} s`],
+        ['A', `${amplitud().toFixed(4)} m`],
+        ['φ', `${phi.toFixed(4)} rad · ${(phi * 180 / Math.PI).toFixed(2)}°`],
+        ['E<sub>t</sub>', `${(0.5 * m * v0 * v0 + 0.5 * k * x0 * x0).toFixed(4)} J`]
+    ];
+    document.getElementById('paramInfo').innerHTML = datos
+        .map(([nombre, valor]) => `<span><i>${nombre}</i> = <b>${valor}</b></span>`)
+        .join('');
 }
 
-// Inicializar valores al cargar la página
-window.addEventListener('DOMContentLoaded', () => {
-    resetSimulacion();
-    actualizarGraficos();
-    mostrarParametrosFisicos();
+// ── Animación del resorte ─────────────────────────────
+
+const canvasResorte = document.getElementById('resorteCanvas');
+const ctxResorte = canvasResorte.getContext('2d');
+
+function colorTema(variable) {
+    return getComputedStyle(document.documentElement).getPropertyValue(variable).trim();
+}
+
+function dibujarResorte() {
+    // Ajusta la resolución del canvas a su tamaño en pantalla (nítido en pantallas de alta densidad)
+    const ratio = window.devicePixelRatio || 1;
+    const ancho = canvasResorte.clientWidth;
+    const alto = canvasResorte.clientHeight;
+    if (canvasResorte.width !== Math.round(ancho * ratio) || canvasResorte.height !== Math.round(alto * ratio)) {
+        canvasResorte.width = Math.round(ancho * ratio);
+        canvasResorte.height = Math.round(alto * ratio);
+    }
+    const c = ctxResorte;
+    c.setTransform(ratio, 0, 0, ratio, 0, 0);
+    c.clearRect(0, 0, ancho, alto);
+
+    const tinta = colorTema('--texto');
+    const suave = colorTema('--texto-suave');
+    const acento = colorTema('--acento');
+    const suelo = alto * 0.5 + Math.min(64, alto * 0.38) / 2 + 6; // el conjunto queda centrado en vertical
+    const ladoMasa = Math.min(64, alto * 0.38);
+
+    // Pared y suelo
+    const pared = 24;
+    c.fillStyle = suave;
+    c.fillRect(pared - 8, suelo - alto * 0.55, 8, alto * 0.55);
+    c.strokeStyle = suave;
+    c.lineWidth = 2;
+    c.beginPath();
+    c.moveTo(pared - 8, suelo);
+    c.lineTo(ancho - 12, suelo);
+    c.stroke();
+
+    // Posición de equilibrio en el centro del recorrido; la escala hace que la amplitud quepa
+    const centro = pared + (ancho - pared) * 0.5;
+    const recorrido = (ancho - pared - ladoMasa - 40) / 2;
+    const A = amplitud();
+    const escala = A > 0 ? recorrido / A : 0;
+    const x = ultimo(elongaciones);
+    const masaX = centro + x * escala - ladoMasa / 2;
+    const yResorte = suelo - ladoMasa / 2;
+
+    // Línea de equilibrio
+    c.setLineDash([4, 4]);
+    c.strokeStyle = suave;
+    c.lineWidth = 1;
+    c.beginPath();
+    c.moveTo(centro, suelo - alto * 0.62);
+    c.lineTo(centro, suelo + 6);
+    c.stroke();
+    c.setLineDash([]);
+    c.fillStyle = suave;
+    c.font = '12px "Source Sans 3", sans-serif';
+    c.textAlign = 'center';
+    c.fillText('x = 0', centro, suelo + 20);
+
+    // Resorte en zigzag entre la pared y la masa
+    const espiras = 14;
+    const inicio = pared;
+    const fin = masaX;
+    const largo = fin - inicio;
+    const amplitudZigzag = Math.min(12, ladoMasa * 0.22);
+    c.strokeStyle = tinta;
+    c.lineWidth = 2;
+    c.lineJoin = 'round';
+    c.beginPath();
+    c.moveTo(inicio, yResorte);
+    c.lineTo(inicio + largo * 0.06, yResorte);
+    for (let i = 0; i <= espiras; i++) {
+        const px = inicio + largo * 0.06 + (largo * 0.88 * i) / espiras;
+        const py = yResorte + (i === 0 || i === espiras ? 0 : (i % 2 ? -amplitudZigzag : amplitudZigzag));
+        c.lineTo(px, py);
+    }
+    c.lineTo(fin, yResorte);
+    c.stroke();
+
+    // Masa
+    c.fillStyle = acento;
+    c.beginPath();
+    c.roundRect(masaX, suelo - ladoMasa, ladoMasa, ladoMasa, 6);
+    c.fill();
+    c.fillStyle = '#fff';
+    c.font = 'italic 600 18px "Source Serif 4", serif';
+    c.textBaseline = 'middle';
+    c.fillText('m', masaX + ladoMasa / 2, suelo - ladoMasa / 2);
+    c.textBaseline = 'alphabetic';
+}
+
+window.addEventListener('resize', dibujarResorte);
+// Las etiquetas del dibujo usan las fuentes de la página: se redibuja cuando terminan de cargar
+if (document.fonts) document.fonts.ready.then(dibujarResorte);
+
+// ── Controles ─────────────────────────────────────────
+
+const botonIniciar = document.getElementById('startBtn');
+const botonPausar = document.getElementById('pauseBtn');
+
+function actualizarBotones() {
+    botonIniciar.disabled = estado === EstadoSimulacion.Corriendo;
+    botonPausar.disabled = estado !== EstadoSimulacion.Corriendo;
+    botonIniciar.textContent = estado === EstadoSimulacion.Pausado ? 'Continuar' : 'Iniciar';
+}
+
+botonIniciar.addEventListener('click', () => {
+    if (estado === EstadoSimulacion.Corriendo) return;
+    estado = EstadoSimulacion.Corriendo;
+    if (!timer) timer = setInterval(simularPaso, dt * 1000);
+    actualizarBotones();
 });
 
-// Manejo de controles y simulación
-
-document.getElementById('startBtn').addEventListener('click', () => {
-    if (estado !== EstadoSimulacion.Corriendo) {
-        estado = EstadoSimulacion.Corriendo;
-        if (!timer) {
-            timer = setInterval(simularPaso, dt * 1000);
-        }
-    }
-});
-
-document.getElementById('pauseBtn').addEventListener('click', () => {
-    if (estado === EstadoSimulacion.Corriendo) {
-        estado = EstadoSimulacion.Pausado;
-        clearInterval(timer);
-        timer = null;
-    }
+botonPausar.addEventListener('click', () => {
+    if (estado !== EstadoSimulacion.Corriendo) return;
+    estado = EstadoSimulacion.Pausado;
+    clearInterval(timer);
+    timer = null;
+    actualizarBotones();
 });
 
 document.getElementById('resetBtn').addEventListener('click', () => {
@@ -291,60 +360,83 @@ document.getElementById('resetBtn').addEventListener('click', () => {
     clearInterval(timer);
     timer = null;
     resetSimulacion();
-    actualizarGraficos();
+    actualizarVista();
     mostrarParametrosFisicos();
+    actualizarBotones();
 });
 
-// Actualización de parámetros
+// Cada parámetro tiene un campo numérico y un deslizador sincronizados
+const PARAMETROS = {
+    mass: { positivo: true, nombre: 'La masa' },
+    k: { positivo: true, nombre: 'La constante del resorte' },
+    x0: { positivo: false, nombre: 'La elongación inicial' },
+    v0: { positivo: false, nombre: 'La velocidad inicial' }
+};
+
+function leerParametro(id) {
+    const campo = document.getElementById(id);
+    const valor = parseFloat(campo.value);
+    const error = document.getElementById(`${id}Error`);
+    let mensaje = '';
+    if (!Number.isFinite(valor)) mensaje = 'Escribe un número.';
+    else if (PARAMETROS[id].positivo && valor <= 0) mensaje = `${PARAMETROS[id].nombre} debe ser mayor que 0.`;
+    error.textContent = mensaje;
+    campo.classList.toggle('invalido', Boolean(mensaje));
+    return mensaje ? null : valor;
+}
+
+// Actualización de parámetros: si alguno no es válido, se conserva la simulación anterior
 function actualizarParametros() {
-    m = parseFloat(document.getElementById('mass').value);
-    k = parseFloat(document.getElementById('k').value);
-    x0 = parseFloat(document.getElementById('x0').value);
-    v0 = parseFloat(document.getElementById('v0').value);
+    const valores = Object.keys(PARAMETROS).map(leerParametro);
+    if (valores.includes(null)) return;
+    [m, k, x0, v0] = valores;
     resetSimulacion();
-    actualizarGraficos();
+    actualizarVista();
     mostrarParametrosFisicos();
 }
 
-document.getElementById('mass').addEventListener('change', actualizarParametros);
-document.getElementById('k').addEventListener('change', actualizarParametros);
-document.getElementById('x0').addEventListener('change', actualizarParametros);
-document.getElementById('v0').addEventListener('change', actualizarParametros);
-
-// Simulación paso a paso
-defaultSteps = 1000;
-function simularPaso() {
-    if (estado !== EstadoSimulacion.Corriendo) return;
-    const valores = calcularValores(t);
-    tiempos.push(Number(t.toFixed(2)));
-    elongaciones.push(valores.x);
-    velocidades.push(valores.v);
-    aceleraciones.push(valores.a);
-    fuerzas.push(valores.F);
-    energiasCineticas.push(valores.Ec);
-    energiasPotenciales.push(valores.Ep);
-    energiasTotales.push(valores.Et);
-    actualizarGraficos();
-    t += dt;
-    if (tiempos.length > 1000) {
-        tiempos.shift();
-        elongaciones.shift();
-        velocidades.shift();
-        aceleraciones.shift();
-        fuerzas.shift();
-        energiasCineticas.shift();
-        energiasPotenciales.shift();
-        energiasTotales.shift();
-    }
-}
-
-function actualizarValoresEnergia() {
-    const maxEnergia = Math.max(...energiasTotales).toFixed(3);
-    const actualEnergia = energiasTotales[energiasTotales.length - 1]?.toFixed(3) || '0';
-    document.getElementById('energiasInfo').innerHTML =
-        `<span class="max">Máximo: ${maxEnergia}</span> <span class="actual">Actual: ${actualEnergia}</span>`;
-}
-
-document.getElementById('modoSwitch').addEventListener('change', function() {
-    document.body.classList.toggle('dark-mode', this.checked);
+Object.keys(PARAMETROS).forEach(id => {
+    const campo = document.getElementById(id);
+    const deslizador = document.getElementById(`${id}Range`);
+    campo.addEventListener('change', () => {
+        deslizador.value = campo.value;
+        actualizarParametros();
+    });
+    deslizador.addEventListener('input', () => {
+        campo.value = deslizador.value;
+        actualizarParametros();
+    });
 });
+
+// ── Tema claro / oscuro ───────────────────────────────
+
+const modoSwitch = document.getElementById('modoSwitch');
+
+function aplicarTemaGraficos() {
+    const texto = colorTema('--texto-suave');
+    const rejilla = colorTema('--rejilla');
+    graficos.forEach(g => {
+        Object.values(g.options.scales).forEach(eje => {
+            eje.ticks.color = texto;
+            eje.title.color = texto;
+            eje.grid = { color: rejilla };
+        });
+        g.options.plugins.legend.labels.color = texto;
+        g.update('none');
+    });
+    dibujarResorte();
+}
+
+modoSwitch.checked = document.documentElement.classList.contains('dark-mode');
+modoSwitch.addEventListener('change', function () {
+    document.documentElement.classList.toggle('dark-mode', this.checked);
+    try { localStorage.setItem('tema', this.checked ? 'oscuro' : 'claro'); } catch (e) {}
+    aplicarTemaGraficos();
+});
+
+// Inicializar valores al cargar la página
+resetSimulacion();
+actualizarVista();
+mostrarParametrosFisicos();
+aplicarTemaGraficos();
+actualizarBotones();
